@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>POWER PONG • NEON EDITION</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050713;color:#fff;font-family:Arial,sans-serif;touch-action:none}
+#game{position:relative;width:100vw;height:100dvh;background:radial-gradient(ellipse at center,#101a35 0%,#070b19 58%,#03050d 100%);overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;top:8px;left:0;width:100%;display:flex;justify-content:center;align-items:center;gap:clamp(12px,4vw,55px);pointer-events:none;text-shadow:0 0 12px currentColor}
+.score{font-size:clamp(24px,5vw,46px);font-weight:900}.p1{color:#39caff}.p2{color:#55ffad}
+#label{font-size:clamp(10px,2vw,15px);color:#c6d5ff;letter-spacing:3px}
+#status{position:absolute;top:62px;left:50%;transform:translateX(-50%);font-size:clamp(10px,1.8vw,14px);color:#b6c8ed;white-space:nowrap;pointer-events:none}
+#controls{position:absolute;inset:0;pointer-events:none}
+.side{position:absolute;bottom:0;width:50%;height:42%;display:flex;align-items:flex-end;justify-content:center;pointer-events:auto;touch-action:none}
+.left{left:0}.right{right:0}
+.joy{width:clamp(110px,24vw,170px);height:clamp(110px,24vw,170px);border:2px solid #35caff88;border-radius:50%;background:#10233a99;box-shadow:0 0 20px #20bfff55;position:relative;pointer-events:auto;touch-action:none;margin-bottom:16px}
+.right .joy{border-color:#4cffad88;box-shadow:0 0 20px #24ff9b55}
+.knob{position:absolute;width:40%;height:40%;left:30%;top:30%;border-radius:50%;background:#48d7ff;box-shadow:0 0 15px #48d7ff;pointer-events:none;will-change:transform}
+.right .knob{background:#5affb2;box-shadow:0 0 15px #5affb2}
+.actions{display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+button{border:1px solid #6be4ff;color:#eafaff;background:#10213ddd;border-radius:12px;padding:10px 12px;font-weight:bold;font-size:clamp(10px,2vw,14px);box-shadow:0 0 12px #00bfff55;touch-action:manipulation}
+.right button{border-color:#62ffb5;box-shadow:0 0 12px #00ff9955}.powerLabel{font-size:clamp(9px,1.8vw,12px);font-weight:bold;letter-spacing:1px;color:#a8eaff;text-shadow:0 0 9px #26cfff;background:#071528cc;border:1px solid #35caff88;border-radius:10px;padding:8px}.right .powerLabel{color:#9affca;border-color:#55ffad88;text-shadow:0 0 9px #27ff9b}
+#menu{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#030611d9;z-index:5}
+.panel{text-align:center;padding:22px;max-width:520px;width:90%;border:1px solid #32d8ff88;border-radius:20px;background:linear-gradient(145deg,#101d39ee,#080d20ee);box-shadow:0 0 35px #00c8ff33}
+h1{font-size:clamp(32px,8vw,62px);margin:0 0 5px;color:#8ceaff;text-shadow:0 0 10px #00bfff,0 0 28px #008cff;letter-spacing:2px}
+.sub{color:#62ffb5;letter-spacing:4px;font-size:12px;margin-bottom:18px}
+.panel p{color:#c8d6ef;line-height:1.5;font-size:14px}
+#start{font-size:17px;padding:14px 28px;margin-top:8px;background:#102e43;border-color:#50eaff}
+#toast{position:absolute;top:22%;left:50%;transform:translate(-50%,-50%);font-weight:900;font-size:clamp(18px,4vw,30px);color:#fff;text-shadow:0 0 12px #00d9ff;opacity:0;pointer-events:none;text-align:center}
+@media(orientation:portrait){#status{top:55px}.side{height:30%}.panel p{font-size:12px}}
+</style>
+</head>
+<body>
+<div id="game">
+<canvas id="c"></canvas>
+<div id="hud"><span class="score p1" id="s1">3</span><span id="label">POWER PONG</span><span class="score p2" id="s2">3</span></div>
+<div id="status">P1 BLAU · P2 GRÜN · 3 LEBEN · POWER-UPS PER BALLKONTAKT</div>
+<div id="toast"></div>
+<div id="controls">
+ <div class="side left"><div class="joy" id="j1"><div class="knob"></div></div><div class="actions"><div class="powerLabel" id="pl1">POWER-UPS: AUTO</div></div></div>
+ <div class="side right"><div class="joy" id="j2"><div class="knob"></div></div><div class="actions"><div class="powerLabel" id="pl2">POWER-UPS: AUTO</div></div></div>
+</div>
+<div id="menu"><div class="panel"><h1>POWER PONG</h1><div class="sub">NEON EDITION</div><p>2 Spieler · Ein Gerät · Querformat empfohlen<br>Bewege die Schläger mit den Joysticks.<br>Power-ups bewegen sich und werden bei Ballkontakt sofort aktiviert.<br>Kein Punktesystem: Jeder Spieler hat 3 Leben.<br>Multiball erzeugt bis zu 32 Bälle; alle Bälle einer Runde kosten nur 1 Leben.</p><button id="start">SPIEL STARTEN</button></div></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,playing=false,score=[0,0],paddles=[],balls=[],drops=[],particles=[],last=0,spawn=0;
+const powers=['BLITZ','SCHILD','RIESEN-SCHLÄGER','FEUERBALL','DOPPELBALL','EIS','MAGNET','MINI-BALL','ZEITLUPE','LASER','CHAOS','DOPPEL-PUNKTE','MULTIBALL'];
+const colors=['#ffe45e','#a78bfa','#5affb2','#ff713d','#55dfff','#8beaff','#f472b6','#d7e6ff','#c4b5fd','#ff4fcb','#ff9e43','#facc15'];
+let lives=[3,3],multi=[0,0],slowUntil=0,scoreDouble=[false,false],shield=[false,false];
+let lastLostSide=-1;
+
+function resize(){
+  dpr=Math.min(devicePixelRatio||1,2);
+  W=canvas.clientWidth;H=canvas.clientHeight;
+  canvas.width=W*dpr;canvas.height=H*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  paddles=[{x:26,y:H/2,h:Math.max(58,H*.17),w:12,color:'#39caff',dir:0},{x:W-26,y:H/2,h:Math.max(58,H*.17),w:12,color:'#55ffad',dir:0}];
+  if(!balls.length)resetBall();
+}
+function resetBall(){
+  balls=[{x:W/2,y:H/2,vx:(Math.random()>.5?1:-1)*Math.max(3,W*.004),vy:(Math.random()-.5)*3,r:7,fire:false}];
+  lastLostSide=-1;
+}
+function toast(t){
+  $('toast').textContent=t;
+  $('toast').style.opacity=1;
+  clearTimeout(toast.timer);
+  toast.timer=setTimeout(()=>$('toast').style.opacity=0,1200);
+}
+function addPower(){
+  let p=powers[Math.floor(Math.random()*powers.length)];
+  drops.push({x:W*.28+Math.random()*W*.44,y:H*.18+Math.random()*H*.64,vx:(Math.random()-.5)*2.2,vy:(Math.random()-.5)*2.2,r:12,p,ci:powers.indexOf(p)});
+}
+function emit(x,y,color,n=8){
+  for(let i=0;i<n;i++){
+    let a=Math.random()*Math.PI*2,s=Math.random()*3+1;
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:30,color});
+  }
+}
+function updateLives(){
+  $('s1').textContent=lives[0];
+  $('s2').textContent=lives[1];
+}
+function loseLife(i){
+  if(lives[i]<=0)return;
+  lives[i]--;
+  updateLives();
+  emit(i===0?10:W-10,H/2,i===0?'#39caff':'#55ffad',20);
+  if(lives[i]<=0){
+    playing=false;
+    balls=[];
+    drops=[];
+    toast('P'+(i+1)+' HAT VERLOREN!');
+    $('menu').style.display='flex';
+    $('menu').querySelector('h1').textContent='SPIEL VORBEI';
+    $('menu').querySelector('.sub').textContent='P'+(2-i)+' GEWINNT';
+    $('start').textContent='NOCHMAL SPIELEN';
+  }
+}
+function applyPower(i,p){
+  let other=1-i;
+  switch(p){
+    case'BLITZ':balls.forEach(b=>{b.vx*=1.35;b.vy*=1.35});break;
+    case'SCHILD':shield[i]=true;break;
+    case'RIESEN-SCHLÄGER':paddles[i].h*=1.65;setTimeout(()=>paddles[i].h=Math.max(58,H*.17),5000);break;
+    case'FEUERBALL':balls.forEach(b=>b.fire=true);break;
+    case'DOPPELBALL':multiply(2);break;
+    case'MULTIBALL':{
+      let factors=[4,8,12,16,20,24,28,32];
+      let n=factors[Math.floor(Math.random()*factors.length)];
+      let count=Math.min(n,Math.max(1,Math.floor(32/Math.max(1,balls.length))));
+      multiply(count);
+      break;
+    }
+    case'EIS':paddles[other].slow=performance.now()+4000;break;
+    case'MAGNET':balls.forEach(b=>b.vy*=.65);break;
+    case'MINI-BALL':balls.forEach(b=>b.r=4);break;
+    case'ZEITLUPE':slowUntil=performance.now()+4500;break;
+    case'LASER':balls.forEach(b=>{b.vx*=1.2;b.fire=true});break;
+    case'CHAOS':balls.forEach(b=>b.vy+=(Math.random()-.5)*7);break;
+    case'DOPPEL-PUNKTE':lives[i]=Math.min(9,lives[i]+1);updateLives();break;
+  }
+  toast('P'+(i+1)+': '+p+'!');
+}
+function multiply(n){
+  let out=[];
+  balls.forEach(b=>{
+    for(let k=0;k<n;k++){
+      let a=(k/n)*Math.PI*2+(Math.random()-.5)*.25;
+      let speed=Math.hypot(b.vx,b.vy);
+      out.push({...b,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed});
+    }
+  });
+  balls=out.slice(0,32);
+  toast('MULTIBALL: '+balls.length+' BÄLLE');
+}
+function multiball(i){
+  let factors=[4,8,12,16,20,24,28,32],n=factors[Math.min(multi[i]++,7)];
+  if(balls.length>=32){toast('MAXIMAL 32 BÄLLE');return}
+  let count=Math.min(n,Math.floor(32/Math.max(1,balls.length)));
+  multiply(Math.max(1,count));
+}
+function activate(i){}
+function collect(d,b){
+  let i=b.x<W/2?0:1;
+  applyPower(i,d.p);
+  emit(d.x,d.y,colors[d.ci],14);
+}
+function update(dt,now){
+  if(!playing)return;
+  let slow=now<slowUntil?.55:1;
+  paddles.forEach((p,i)=>{
+    let speed=H*.95/60*(p.slow>now?.45:1);
+    p.y+=p.dir*speed*dt;
+    p.y=Math.max(p.h/2+8,Math.min(H-p.h/2-8,p.y));
+  });
+  balls.forEach((b)=>{
+    b.x+=b.vx*dt*slow;
+    b.y+=b.vy*dt*slow;
+    if(b.y<b.r||b.y>H-b.r){
+      b.vy*=-1;
+      b.y=Math.max(b.r,Math.min(H-b.r,b.y));
+      emit(b.x,b.y,'#ffffff',4);
+    }
+    paddles.forEach((p,i)=>{
+      let hit=i===0?b.x-b.r<=p.x+p.w/2&&b.x>p.x-10:b.x+b.r>=p.x-p.w/2&&b.x<p.x+10;
+      if(hit&&b.y>p.y-p.h/2&&b.y<p.y+p.h/2){
+        b.vx=Math.abs(b.vx)*(i===0?1:-1)*1.035;
+        let off=(b.y-p.y)/(p.h/2);
+        b.vy=off*5.2;
+        b.x=i===0?p.x+p.w/2+b.r:p.x-p.w/2-b.r;
+        emit(b.x,b.y,p.color,8);
+      }
+    });
+    if(b.x<-15){
+      if(shield[0]){shield[0]=false;b.x=20;b.vx=Math.abs(b.vx);}
+      else{b.dead=true;lastLostSide=0;}
+    }
+    if(b.x>W+15){
+      if(shield[1]){shield[1]=false;b.x=W-20;b.vx=-Math.abs(b.vx);}
+      else{b.dead=true;lastLostSide=1;}
+    }
+  });
+  balls=balls.filter(b=>!b.dead);
+  if(!balls.length&&playing){
+    if(lastLostSide>=0){
+      loseLife(lastLostSide);
+      lastLostSide=-1;
+    }
+    if(playing&&lives[0]>0&&lives[1]>0)resetBall();
+  }
+  for(let i=drops.length-1;i>=0;i--){
+    let d=drops[i];
+    d.x+=d.vx*dt;d.y+=d.vy*dt;
+    if(d.x<d.r||d.x>W-d.r)d.vx*=-1;
+    if(d.y<d.r+75||d.y>H-d.r-55)d.vy*=-1;
+    if(balls.some(b=>Math.hypot(b.x-d.x,b.y-d.y)<b.r+d.r+3)){
+      let b=balls.find(b=>Math.hypot(b.x-d.x,b.y-d.y)<b.r+d.r+3);
+      collect(d,b);
+      drops.splice(i,1);
+    }
+  }
+  particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.life--});
+  particles=particles.filter(p=>p.life>0);
+  spawn+=dt;if(spawn>480){spawn=0;if(drops.length<3)addPower();}
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.save();
+  ctx.strokeStyle='#24466a';
+  ctx.setLineDash([9,12]);
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.moveTo(W/2,0);
+  ctx.lineTo(W/2,H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  paddles.forEach(p=>{
+    ctx.save();
+    ctx.shadowBlur=22;
+    ctx.shadowColor=p.color;
+    ctx.fillStyle=p.color;
+    ctx.beginPath();
+    ctx.roundRect(p.x-p.w/2,p.y-p.h/2,p.w,p.h,7);
+    ctx.fill();
+    ctx.restore();
+  });
+  balls.forEach(b=>{
+    ctx.save();
+    ctx.shadowBlur=b.fire?30:18;
+    ctx.shadowColor=b.fire?'#ff643d':'#fff';
+    ctx.fillStyle=b.fire?'#ff7848':'#fff';
+    ctx.beginPath();
+    ctx.arc(b.x,b.y,b.r,0,Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  });
+  drops.forEach(d=>{
+    ctx.save();
+    ctx.shadowBlur=22;
+    ctx.shadowColor=colors[d.ci];
+    ctx.fillStyle=colors[d.ci];
+    ctx.beginPath();
+    ctx.arc(d.x,d.y,d.r,0,Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle='#061020';
+    ctx.font='bold 10px Arial';
+    ctx.textAlign='center';
+    ctx.fillText(d.p==='RIESEN-SCHLÄGER'?'BIG':d.p==='DOPPEL-PUNKTE'?'2X':d.p.slice(0,3),d.x,d.y+3);
+    ctx.restore();
+  });
+  particles.forEach(p=>{
+    ctx.globalAlpha=p.life/30;
+    ctx.fillStyle=p.color;
+    ctx.fillRect(p.x,p.y,3,3);
+  });
+  ctx.globalAlpha=1;
+  ctx.font='12px Arial';
+  ctx.fillStyle='#9fb5d9';
+  ctx.textAlign='center';
+  ctx.fillText('P1 LEBEN: '+lives[0]+(shield[0]?' 🛡':''),W*.25,H-10);
+  ctx.fillText('P2 LEBEN: '+lives[1]+(shield[1]?' 🛡':''),W*.75,H-10);
+}
+function loop(t){
+  let dt=Math.min(2,(t-last)/16.67||1);
+  last=t;
+  update(dt,t);
+  draw();
+  requestAnimationFrame(loop);
+}
+function resetGame(){
+  score=[0,0];
+  lives=[3,3];
+  multi=[0,0];
+  shield=[false,false];
+  scoreDouble=[false,false];
+  lastLostSide=-1;
+  updateLives();
+  $('menu').style.display='none';
+  $('menu').querySelector('h1').textContent='POWER PONG';
+  $('menu').querySelector('.sub').textContent='NEON EDITION';
+  $('start').textContent='SPIEL STARTEN';
+  drops=[];
+  particles=[];
+  resetBall();
+  playing=true;
+  toast('LOS GEHT’S!');
+}
+$('start').addEventListener('click',resetGame);
+function bindJoy(id,i){
+  const el=$(id);
+  const side=el.closest('.side');
+  const knob=el.querySelector('.knob');
+  let activePointer=null;
+  let maxRadius=0;
+
+  function updateMax(){
+    maxRadius=el.getBoundingClientRect().height*0.40;
+  }
+
+  function setDir(clientY){
+    const r=el.getBoundingClientRect();
+    const cy=r.top+r.height/2;
+    let dy=clientY-cy;
+    let y=Math.max(-maxRadius,Math.min(maxRadius,dy));
+    knob.style.transform='translate(0px,'+y+'px)';
+    const norm=y/maxRadius;
+    paddles[i].dir=Math.abs(norm)<0.08?0:norm;
+  }
+
+  function onStart(e){
+    e.preventDefault();
+    e.stopPropagation();
+    activePointer=e.pointerId||'touch';
+    updateMax();
+    try{el.setPointerCapture&&el.setPointerCapture(e.pointerId)}catch(_){}
+    setDir(e.clientY||(e.touches&&e.touches[0].clientY));
+  }
+
+  function onMove(e){
+    if(activePointer===null)return;
+    if(e.pointerId!==undefined&&e.pointerId!==activePointer)return;
+    e.preventDefault();
+    const y=e.clientY!==undefined?e.clientY:(e.touches&&e.touches[0]?e.touches[0].clientY:null);
+    if(y!==null)setDir(y);
+  }
+
+  function onEnd(e){
+    if(e.pointerId!==undefined&&e.pointerId!==activePointer&&activePointer!=='touch')return;
+    activePointer=null;
+    paddles[i].dir=0;
+    knob.style.transform='';
+  }
+
+  // Pointer Events (modern)
+  el.addEventListener('pointerdown',onStart,{passive:false});
+  el.addEventListener('pointermove',onMove,{passive:false});
+  el.addEventListener('pointerup',onEnd,{passive:false});
+  el.addEventListener('pointercancel',onEnd,{passive:false});
+
+  // Touch Events als Fallback (manche Browser hängen bei Pointer)
+  el.addEventListener('touchstart',onStart,{passive:false});
+  el.addEventListener('touchmove',onMove,{passive:false});
+  el.addEventListener('touchend',onEnd,{passive:false});
+  el.addEventListener('touchcancel',onEnd,{passive:false});
+
+  // Auch der ganze Seitenbereich steuert den Schläger
+  if(side){
+    side.addEventListener('pointerdown',onStart,{passive:false});
+    side.addEventListener('pointermove',onMove,{passive:false});
+    side.addEventListener('pointerup',onEnd,{passive:false});
+    side.addEventListener('touchstart',onStart,{passive:false});
+    side.addEventListener('touchmove',onMove,{passive:false});
+    side.addEventListener('touchend',onEnd,{passive:false});
+  }
+
+  window.addEventListener('resize',updateMax);
+  updateMax();
+}
+bindJoy('j1',0);
+bindJoy('j2',1);
+
+window.addEventListener('resize',resize);
+window.addEventListener('keydown',e=>{
+  let k=e.key.toLowerCase();
+  if(k==='w')paddles[0].dir=-1;
+  if(k==='s')paddles[0].dir=1;
+  if(k==='arrowup')paddles[1].dir=-1;
+  if(k==='arrowdown')paddles[1].dir=1;
+});
+window.addEventListener('keyup',e=>{
+  let k=e.key.toLowerCase();
+  if(k==='w'||k==='s')paddles[0].dir=0;
+  if(k==='arrowup'||k==='arrowdown')paddles[1].dir=0;
+});
+resize();
+updateLives();
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
